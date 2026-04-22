@@ -1,15 +1,11 @@
-import { useState } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, TouchableOpacity, ScrollView, Switch } from 'react-native';
+import { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, SafeAreaView, TouchableOpacity, ScrollView, Switch, ActivityIndicator } from 'react-native';
 import MapView, { Marker, Callout } from 'react-native-maps';
+import { createClient } from '@supabase/supabase-js';
 
-const BENCINERAS = [
-  { id: '1', nombre: 'Copec Providencia',    lat: -33.4320, lon: -70.6180, marca: 'Copec',     precio_93: 1089, precio_95: 1156, precio_97: 1198, precio_diesel: 978 },
-  { id: '2', nombre: 'Petrowatt Las Condes', lat: -33.4150, lon: -70.5980, marca: 'Petrowatt', precio_93: 1076, precio_95: 1141, precio_97: 1185, precio_diesel: 965 },
-  { id: '3', nombre: 'Shell Ñuñoa',          lat: -33.4560, lon: -70.6050, marca: 'Shell',     precio_93: 1124, precio_95: 1189, precio_97: 1231, precio_diesel: 991 },
-  { id: '4', nombre: 'Terpel Macul',         lat: -33.4890, lon: -70.5980, marca: 'Terpel',   precio_93: 1151, precio_95: 1218, precio_97: 1262, precio_diesel: 1008 },
-  { id: '5', nombre: 'Copec Vitacura',       lat: -33.3980, lon: -70.5880, marca: 'Copec',    precio_93: 1092, precio_95: 1159, precio_97: 1201, precio_diesel: 981 },
-  { id: '6', nombre: 'ENEX San Miguel',      lat: -33.5020, lon: -70.6580, marca: 'ENEX',     precio_93: 1068, precio_95: 1133, precio_97: 1175, precio_diesel: 958 },
-];
+const SUPABASE_URL = 'https://cspcusyanvtufehefmdu.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_VA3gI5lNDfbmoqax6lpzOA_6BH665xY';
+const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const TARJETAS = [
   { id: 'bci',       nombre: 'BCI',         descuento: 0.05,  color: '#0C447C', bg: '#E6F1FB' },
@@ -25,30 +21,41 @@ const PRECIO_KEY = { '93': 'precio_93', '95': 'precio_95', '97': 'precio_97', 'D
 const TABS = ['Mapa', 'Lista', 'Tarjetas'];
 
 export default function App() {
-  const [oct, setOct]         = useState('93');
-  const [tab, setTab]         = useState('Mapa');
-  const [activas, setActivas] = useState({});
+  const [oct, setOct]           = useState('93');
+  const [tab, setTab]           = useState('Mapa');
+  const [activas, setActivas]   = useState({});
+  const [bencineras, setBencineras] = useState([]);
+  const [cargando, setCargando] = useState(true);
+
+  useEffect(() => { cargarBencineras(); }, []);
+
+  async function cargarBencineras() {
+    const { data, error } = await supabase.from('bencineras').select('*');
+    if (!error) setBencineras(data ?? []);
+    setCargando(false);
+  }
 
   const key = PRECIO_KEY[oct];
   const mejorDescuento = TARJETAS.filter(t => activas[t.id]).reduce((max, t) => Math.max(max, t.descuento), 0);
-
-  function precioFinal(precio) {
-    return Math.round(precio * (1 - mejorDescuento));
-  }
-
+  function precioFinal(precio) { return Math.round(precio * (1 - mejorDescuento)); }
   function color(precio) {
-    const precios = BENCINERAS.map(b => b[key]);
+    const precios = bencineras.map(b => b[key]);
     const minP = Math.min(...precios);
     if (precio <= minP + 20) return '#1D9E75';
     if (precio <= minP + 50) return '#EF9F27';
     return '#E24B4A';
   }
-
-  function toggleTarjeta(id) {
-    setActivas(prev => ({ ...prev, [id]: !prev[id] }));
-  }
-
+  function toggleTarjeta(id) { setActivas(prev => ({ ...prev, [id]: !prev[id] })); }
   const tarjetasActivas = TARJETAS.filter(t => activas[t.id]);
+
+  if (cargando) return (
+    <SafeAreaView style={s.wrap}>
+      <View style={s.center}>
+        <ActivityIndicator size="large" color="#1D9E75" />
+        <Text style={s.sub}>Cargando bencineras...</Text>
+      </View>
+    </SafeAreaView>
+  );
 
   return (
     <SafeAreaView style={s.wrap}>
@@ -82,21 +89,15 @@ export default function App() {
       )}
 
       {tab === 'Mapa' && (
-        <MapView
-          style={s.mapa}
-          initialRegion={{ latitude: -33.4489, longitude: -70.6693, latitudeDelta: 0.15, longitudeDelta: 0.15 }}
-          showsUserLocation
-        >
-          {BENCINERAS.map(b => (
-            <Marker key={b.id} coordinate={{ latitude: b.lat, longitude: b.lon }} pinColor={color(b[key])}>
+        <MapView style={s.mapa} initialRegion={{ latitude: -33.4489, longitude: -70.6693, latitudeDelta: 0.15, longitudeDelta: 0.15 }} showsUserLocation>
+          {bencineras.map(b => (
+            <Marker key={String(b.id)} coordinate={{ latitude: b.lat, longitude: b.lon }} pinColor={color(b[key])}>
               <Callout>
                 <View style={s.callout}>
                   <Text style={s.calloutNombre}>{b.nombre}</Text>
                   <Text style={s.calloutMarca}>{b.marca}</Text>
                   <Text style={[s.calloutPrecio, { color: color(b[key]) }]}>${precioFinal(b[key])}/L</Text>
-                  {mejorDescuento > 0 && (
-                    <Text style={s.calloutOrig}>Precio normal: ${b[key]}</Text>
-                  )}
+                  {mejorDescuento > 0 && <Text style={s.calloutOrig}>${b[key]}</Text>}
                 </View>
               </Callout>
             </Marker>
@@ -106,14 +107,14 @@ export default function App() {
 
       {tab === 'Lista' && (
         <ScrollView contentContainerStyle={s.lista}>
-          {[...BENCINERAS].sort((a, b) => precioFinal(a[key]) - precioFinal(b[key])).map((b, i) => (
-            <View key={b.id} style={s.card}>
+          {[...bencineras].sort((a, b) => precioFinal(a[key]) - precioFinal(b[key])).map((b, i) => (
+            <View key={String(b.id)} style={s.card}>
               <View style={[s.rank, { backgroundColor: color(b[key]) }]}>
                 <Text style={s.rankTxt}>#{i + 1}</Text>
               </View>
               <View style={s.cardMid}>
                 <Text style={s.nombre}>{b.nombre}</Text>
-                <Text style={s.dir}>{b.marca}</Text>
+                <Text style={s.dir}>{b.marca} · {b.comuna}</Text>
               </View>
               <View style={s.cardRight}>
                 <Text style={[s.precio, { color: color(b[key]) }]}>${precioFinal(b[key])}</Text>
@@ -135,14 +136,9 @@ export default function App() {
               </View>
               <View style={s.tarjetaInfo}>
                 <Text style={s.tarjetaNombre}>{t.nombre}</Text>
-                <Text style={s.tarjetaDesc}>{(t.descuento * 100).toFixed(1)}% descuento en combustible</Text>
+                <Text style={s.tarjetaDesc}>{(t.descuento * 100).toFixed(1)}% descuento</Text>
               </View>
-              <Switch
-                value={!!activas[t.id]}
-                onValueChange={() => toggleTarjeta(t.id)}
-                trackColor={{ false: '#E0E0E0', true: '#1D9E75' }}
-                thumbColor="#fff"
-              />
+              <Switch value={!!activas[t.id]} onValueChange={() => toggleTarjeta(t.id)} trackColor={{ false: '#E0E0E0', true: '#1D9E75' }} thumbColor="#fff" />
             </View>
           ))}
           {tarjetasActivas.length > 0 && (
@@ -160,6 +156,7 @@ export default function App() {
 
 const s = StyleSheet.create({
   wrap:           { flex: 1, backgroundColor: '#F7F6F2' },
+  center:         { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12 },
   header:         { padding: 16, paddingBottom: 8, gap: 10 },
   titulo:         { fontSize: 22, fontWeight: '500', color: '#1C1C1E' },
   tabRow:         { flexDirection: 'row', backgroundColor: '#E0E0E0', borderRadius: 10, padding: 2 },
@@ -190,6 +187,7 @@ const s = StyleSheet.create({
   dir:            { fontSize: 11, color: '#8E8E93' },
   precio:         { fontSize: 18, fontWeight: '500' },
   precioOrig:     { fontSize: 11, color: '#8E8E93', textDecorationLine: 'line-through' },
+  sub:            { fontSize: 13, color: '#8E8E93' },
   tarjetasWrap:   { padding: 16, gap: 10 },
   tarjetasTitulo: { fontSize: 17, fontWeight: '500', color: '#1C1C1E' },
   tarjetasSub:    { fontSize: 13, color: '#8E8E93', marginBottom: 4 },
